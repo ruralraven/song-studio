@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0e1118" />
+  <title>Song Studio</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161b26'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%23ef4444'/%3E%3Crect x='26' y='18' width='12' height='22' rx='6' fill='%23fff'/%3E%3Cpath d='M21 34a11 11 0 0 0 22 0M32 45v6' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div id="app" class="app">
+    <!-- Top Transport Bar -->
+    <header class="topbar">
+      <div class="topbar-row topbar-main">
+        <div class="brand">
+          <span class="brand-icon" aria-hidden="true">🎛️</span>
+          <span class="brand-name">Song Studio</span>
+        </div>
+
+        <div class="transport-group" role="group" aria-label="Transport controls">
+          <button id="btn-play" class="btn btn-play" title="Play Song">▶ Play</button>
+          <button id="btn-stop" class="btn btn-stop" title="Stop">■ Stop</button>
+          <button id="btn-rec-top" class="btn btn-rec" title="Record Voice"><span class="rec-dot"></span> Rec</button>
+        </div>
+
+        <div class="meta-controls">
+          <label class="control-pill" title="Song Speed (BPM)">
+            <span class="pill-lbl">BPM</span>
+            <button id="btn-bpm-down" class="mini-step" aria-label="Slower">−</button>
+            <span id="bpm-val" class="bpm-val">120</span>
+            <button id="btn-bpm-up" class="mini-step" aria-label="Faster">+</button>
+          </label>
+
+          <label class="control-pill" title="Key and Scale">
+            <span class="pill-lbl">Key</span>
+            <select id="key-select" class="key-select" aria-label="Musical Key"></select>
+          </label>
+
+          <button id="btn-loop" class="btn btn-toggle active" title="Loop 4 bars">🔁 Loop</button>
+          <button id="btn-metro" class="btn btn-toggle" title="Metronome Click">⏱ Metro</button>
+        </div>
+
+        <div class="action-group">
+          <button id="btn-open-wheel" class="btn btn-wheel">🎡 Style Wheel</button>
+          <button id="btn-export" class="btn btn-export">⬇️ Export WAV</button>
+        </div>
+      </div>
+
+      <div class="topbar-row topbar-song">
+        <div class="song-title-wrap">
+          <span class="song-tag">🎵 Song:</span>
+          <input id="song-title" class="song-title-input" type="text" maxlength="40" value="Neon Dreams" aria-label="Song Title" />
+          <span id="style-badge" class="style-badge">🌟 Pop Anthem</span>
+        </div>
+        <div id="status-pill" class="status-pill">Ready to jam</div>
+      </div>
+    </header>
+
+    <!-- Mobile Tab Switcher (hidden on desktop) -->
+    <nav class="mobile-tabs" aria-label="Studio sections">
+      <button class="m-tab active" data-mtab="tracks">🎚️ Tracks</button>
+      <button class="m-tab" data-mtab="voice">🎤 Voice &amp; FX</button>
+      <button class="m-tab" data-mtab="beat">🥁 Beat</button>
+      <button class="m-tab" data-mtab="instruments">🎹 Keys</button>
+    </nav>
+
+    <!-- Main Studio Layout -->
+    <main class="workspace">
+      <!-- DAW Multi-Track Timeline -->
+      <section id="panel-tracks" class="daw-section m-panel active">
+        <div class="daw-header">
+          <div class="daw-col-head">Tracks</div>
+          <div class="daw-ruler" id="daw-ruler">
+            <span>Bar 1</span>
+            <span>Bar 2</span>
+            <span>Bar 3</span>
+            <span>Bar 4</span>
+          </div>
+        </div>
+
+        <div class="daw-tracks" id="daw-tracks">
+          <!-- Playhead overlay -->
+          <div id="playhead" class="playhead" style="left: 0%"></div>
+
+          <!-- Track 1: Drums -->
+          <div class="track-row" data-track="drums">
+            <div class="track-controls">
+              <div class="track-title-row">
+                <span class="track-dot dot-drums"></span>
+                <span class="track-name">Drums</span>
+                <button class="t-btn t-mute" data-action="mute" data-track="drums" title="Mute">M</button>
+                <button class="t-btn t-solo" data-action="solo" data-track="drums" title="Solo">S</button>
+              </div>
+              <input type="range" class="vol-slider" data-track="drums" min="0" max="1" step="0.02" value="0.85" aria-label="Drums Volume" />
+            </div>
+            <div class="track-lane lane-drums" id="lane-drums"></div>
+          </div>
+
+          <!-- Track 2: Piano -->
+          <div class="track-row" data-track="piano">
+            <div class="track-controls">
+              <div class="track-title-row">
+                <span class="track-dot dot-piano"></span>
+                <span class="track-name">Piano</span>
+                <button class="t-btn t-mute" data-action="mute" data-track="piano" title="Mute">M</button>
+                <button class="t-btn t-solo" data-action="solo" data-track="piano" title="Solo">S</button>
+              </div>
+              <input type="range" class="vol-slider" data-track="piano" min="0" max="1" step="0.02" value="0.78" aria-label="Piano Volume" />
+            </div>
+            <div class="track-lane lane-piano" id="lane-piano"></div>
+          </div>
+
+          <!-- Track 3: Strings -->
+          <div class="track-row" data-track="strings">
+            <div class="track-controls">
+              <div class="track-title-row">
+                <span class="track-dot dot-strings"></span>
+                <span class="track-name">Strings</span>
+                <button class="t-btn t-mute" data-action="mute" data-track="strings" title="Mute">M</button>
+                <button class="t-btn t-solo" data-action="solo" data-track="strings" title="Solo">S</button>
+              </div>
+              <input type="range" class="vol-slider" data-track="strings" min="0" max="1" step="0.02" value="0.65" aria-label="Strings Volume" />
+            </div>
+            <div class="track-lane lane-strings" id="lane-strings"></div>
+          </div>
+
+          <!-- Track 4: Acoustic / Bass -->
+          <div class="track-row" data-track="acoustic">
+            <div class="track-controls">
+              <div class="track-title-row">
+                <span class="track-dot dot-acoustic"></span>
+                <span class="track-name">Acoustic / Bass</span>
+                <button class="t-btn t-mute" data-action="mute" data-track="acoustic" title="Mute">M</button>
+                <button class="t-btn t-solo" data-action="solo" data-track="acoustic" title="Solo">S</button>
+              </div>
+              <input type="range" class="vol-slider" data-track="acoustic" min="0" max="1" step="0.02" value="0.72" aria-label="Acoustic Volume" />
+            </div>
+            <div class="track-lane lane-acoustic" id="lane-acoustic"></div>
+          </div>
+
+          <!-- Track 5: Voice (Red Waveform!) -->
+          <div class="track-row track-voice-row" data-track="voice">
+            <div class="track-controls">
+              <div class="track-title-row">
+                <span class="track-dot dot-voice"></span>
+                <span class="track-name">My Voice</span>
+                <button class="t-btn t-mute" data-action="mute" data-track="voice" title="Mute">M</button>
+                <button class="t-btn t-solo" data-action="solo" data-track="voice" title="Solo">S</button>
+              </div>
+              <input type="range" class="vol-slider" data-track="voice" min="0" max="1" step="0.02" value="0.95" aria-label="Voice Volume" />
+            </div>
+            <div class="track-lane lane-voice" id="lane-voice">
+              <div id="voice-empty-hint" class="voice-empty-hint">
+                🎤 No voice clip yet — tap <strong>Record Voice</strong> or <strong>Try Sample Voice</strong> below!
+              </div>
+              <div id="voice-clip-box" class="voice-clip-box hidden">
+                <div class="voice-clip-header">
+                  <span id="voice-clip-label">🎤 Vocal Take</span>
+                  <span id="voice-clip-dur">0.0s</span>
+                </div>
+                <canvas id="voice-wave-canvas" class="voice-wave-canvas"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom / Tabbed Studio Dock -->
+      <section class="dock-section">
+        <div class="dock-tabs" role="tablist">
+          <button class="d-tab active" data-dtab="voice">🎤 Voice &amp; Effects</button>
+          <button class="d-tab" data-dtab="beat">🥁 Beat Maker</button>
+          <button class="d-tab" data-dtab="instruments">🎹 Instruments &amp; Keys</button>
+        </div>
+
+        <!-- Panel A: Voice Recorder & Vocal Styles -->
+        <div id="panel-voice" class="dock-panel m-panel active" data-panel="voice">
+          <div class="voice-grid">
+            <!-- Left: Recorder Controls -->
+            <div class="card recorder-card">
+              <div class="card-title">🎙️ Voice Recorder</div>
+              <div class="rec-buttons">
+                <button id="btn-record-main" class="btn btn-rec-big">
+                  <span class="rec-dot"></span> Record Voice
+                </button>
+                <button id="btn-sample-voice" class="btn btn-sample">✨ Try Sample Voice</button>
+              </div>
+
+              <div class="rec-options">
+                <label class="chk-pill">
+                  <input type="checkbox" id="chk-countin" checked />
+                  <span>4-Beat Count-In (3-2-1-GO)</span>
+                </label>
+                <label class="chk-pill">
+                  <input type="checkbox" id="chk-rec-beat" checked />
+                  <span>Play Beat While Recording</span>
+                </label>
+              </div>
+
+              <div class="meter-box">
+                <span class="meter-lbl">Mic Level</span>
+                <div class="meter-track">
+                  <div id="mic-meter-fill" class="meter-fill"></div>
+                </div>
+              </div>
+
+              <div class="voice-clip-actions">
+                <button id="btn-preview-voice" class="btn btn-secondary" disabled>🔊 Hear Voice Solo</button>
+                <button id="btn-clear-voice" class="btn btn-danger-outline" disabled>🗑 Clear Voice</button>
+              </div>
+
+              <label class="slider-row offset-row">
+                <span>Start Offset <strong id="val-offset">0.0s</strong></span>
+                <input id="slider-offset" type="range" min="0" max="4" step="0.1" value="0" />
+              </label>
+            </div>
+
+            <!-- Right: 9 Vocal Styles + 4 Tone Sliders -->
+            <div class="card fx-card">
+              <div class="card-title">🎛️ Voice Tones &amp; Styles</div>
+              <div id="vocal-styles-grid" class="vocal-styles-grid"></div>
+
+              <div class="tone-sliders">
+                <label class="slider-row">
+                  <span>Pitch <strong id="val-pitch">1.00x</strong></span>
+                  <input id="slider-pitch" type="range" min="0.6" max="1.6" step="0.02" value="1.0" />
+                </label>
+                <label class="slider-row">
+                  <span>Echo <strong id="val-echo">10%</strong></span>
+                  <input id="slider-echo" type="range" min="0" max="1" step="0.02" value="0.1" />
+                </label>
+                <label class="slider-row">
+                  <span>Reverb <strong id="val-reverb">22%</strong></span>
+                  <input id="slider-reverb" type="range" min="0" max="1" step="0.02" value="0.22" />
+                </label>
+                <label class="slider-row">
+                  <span>Robot / FX <strong id="val-fx">0%</strong></span>
+                  <input id="slider-fx" type="range" min="0" max="1" step="0.02" value="0" />
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel B: Beat Maker (16-step Drum Sequencer) -->
+        <div id="panel-beat" class="dock-panel m-panel" data-panel="beat">
+          <div class="card beat-card">
+            <div class="beat-top">
+              <div class="card-title">🥁 16-Step Beat Maker</div>
+              <div class="preset-pills" id="drum-presets"></div>
+            </div>
+            <div class="seq-wrap">
+              <div id="drum-grid" class="drum-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel C: Instruments & Playable Mini-Keyboard -->
+        <div id="panel-instruments" class="dock-panel m-panel" data-panel="instruments">
+          <div class="inst-grid">
+            <div class="card">
+              <div class="card-title">🎹 Instrument Patterns</div>
+              <div class="pattern-row">
+                <span class="pat-label"><span class="track-dot dot-piano"></span> Piano</span>
+                <div id="piano-patterns" class="pat-buttons"></div>
+              </div>
+              <div class="pattern-row">
+                <span class="pat-label"><span class="track-dot dot-strings"></span> Strings</span>
+                <div id="strings-patterns" class="pat-buttons"></div>
+              </div>
+              <div class="pattern-row">
+                <span class="pat-label"><span class="track-dot dot-acoustic"></span> Acoustic / Bass</span>
+                <div id="acoustic-patterns" class="pat-buttons"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">🎼 Playable Keyboard (Current Key)</div>
+              <p class="card-hint">Tap any note to jam in <strong id="kb-key-name">C Major</strong>!</p>
+              <div id="mini-keyboard" class="mini-keyboard"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Style Wheel & Topic Jar Modal -->
+  <div id="wheel-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="wheel-modal-title">
+    <div class="modal-backdrop" id="wheel-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="wheel-modal-title">🎡 Style Wheel &amp; 🏺 Topic Jar</h2>
+        <button id="btn-close-wheel" class="btn-icon-close" aria-label="Close">✕</button>
+      </div>
+      <div class="wheel-modal-body">
+        <div class="wheel-box">
+          <div class="wheel-stage">
+            <div class="wheel-pointer" aria-hidden="true">▼</div>
+            <canvas id="wheel-canvas" width="260" height="260"></canvas>
+          </div>
+          <button id="btn-spin-wheel" class="btn btn-wheel-spin">🎡 Spin Style Wheel!</button>
+          <div id="wheel-result" class="wheel-result">Spin to load a whole song style!</div>
+        </div>
+
+        <div class="jar-box">
+          <div class="jar-visual" aria-hidden="true">🏺</div>
+          <h3 class="jar-title">Topic Jar</h3>
+          <p class="jar-hint">Pull a slip for your song idea!</p>
+          <div id="topic-slip" class="topic-slip">Neon Dreams</div>
+          <button id="btn-pull-topic" class="btn btn-jar-pull">✨ Pull a Topic!</button>
+          <button id="btn-use-and-close" class="btn btn-play modal-done-btn">🎵 Let's Make This Song!</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4-Beat Count-In Overlay -->
+  <div id="countin-overlay" class="countin-overlay hidden" aria-live="assertive">
+    <div class="countin-card">
+      <div class="countin-sub">GET READY TO SING!</div>
+      <div id="countin-num" class="countin-num">3</div>
+    </div>
+  </div>
+
+  <!-- Toast Banner -->
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

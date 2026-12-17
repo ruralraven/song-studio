@@ -1,0 +1,9 @@
+{
+  "name": "Song Studio",
+  "short_name": "Song Studio",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0e1118",
+  "theme_color": "#0e1118",
+  "description": "Make a beat, record your voice with cool vocal effects, and export your song!"
+}
