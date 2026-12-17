@@ -1,6 +1,6 @@
 // Auto-save Song Studio 2.0 state, Saved Sets (Projects), and multi-pad vocal PCM in IndexedDB
 
-const STATE_KEY = 'song_studio_v2_state';
+const STATE_KEY = 'song_studio_v21_state';
 const SETS_KEY = 'song_studio_v2_sets';
 const DB_NAME = 'song_studio_v2_db';
 const STORE_NAME = 'pad_vocals';

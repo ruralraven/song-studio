@@ -146,7 +146,7 @@ function nPat(arr) { return arr.slice(0, 16); }
 export const GENRE_PACKS = [
   {
     id: 'real_mic',
-    name: 'Real Mic Looper (No Synth)',
+    name: 'My Recording Pads (Empty)',
     pureMic: true,
     bpm: 110,
     keyId: 'C_maj',
@@ -158,10 +158,10 @@ export const GENRE_PACKS = [
     chordsTimbre: 'acoustic',
     leadTimbre: 'lead',
     micSlots: [
-      ['Desk Kick', 'Beatbox 1', 'Claps', 'Shaker', 'Lead Vox'],
-      ['Snare Tap', 'Bass Hum', 'Guitar 1', 'Snap Groove', 'Chorus Vox'],
-      ['Full Beatbox', 'Low Hum', 'Guitar Strum', 'Whistle', 'Harmony'],
-      ['Rim Click', 'Foot Stomp', 'Acoustic Pick', 'Sound FX', 'Ad-Lib'],
+      ['Beatbox / Kick', 'Bass / Hum', 'Chords / Guitar', 'Shaker / FX', 'Main Voice'],
+      ['Snare / Tap', 'Low Hum', 'Guitar Strum', 'Claps / Snaps', 'Chorus Voice'],
+      ['Full Beatbox', 'Sub Voice', 'Melody / Whistle', 'Riser / SFX', 'Harmony'],
+      ['Rim / Click', 'Foot Stomp', 'Acoustic Pick', 'Sound FX', 'Ad-Lib'],
     ],
     drums: [
       { name: 'Desk Kick', grid: dGrid('0000 0000 0000 0000', '0000 0000 0000 0000', '0000 0000 0000 0000', '0000 0000 0000 0000') },
@@ -523,17 +523,21 @@ export const DJ_FX_MODES = [
   { id: 'bitcrush', name: 'Lo-Fi Crunch', xLabel: 'Drive',    yLabel: 'Filter'    },
 ];
 
-export function buildDefaultArrangement(pads) {
+export function buildDefaultArrangement(pads, isPureMic = false) {
+  if (isPureMic) {
+    return [
+      { id: 'part_1', name: 'Pattern 1', bars: 4, padIds: [], lyrics: '' },
+      { id: 'part_2', name: 'Pattern 2', bars: 4, padIds: [], lyrics: '' },
+      { id: 'part_3', name: 'Pattern 3', bars: 8, padIds: [], lyrics: '' },
+      { id: 'part_4', name: 'Pattern 4', bars: 4, padIds: [], lyrics: '' },
+    ];
+  }
   const rowIds = (r) => pads.filter(p => p.row === r && (p.col < 4 || p.row === 0)).map(p => p.id);
   return [
-    { id: 'part_1', name: 'Intro',        bars: 4, padIds: pads.filter(p => p.row === 0 && (p.col === 0 || p.col === 2)).map(p => p.id) },
-    { id: 'part_2', name: 'Verse 1',      bars: 8, padIds: pads.filter(p => p.row === 1 && p.col < 3).concat(pads.filter(p => p.row === 0 && p.col === 4)).map(p => p.id) },
-    { id: 'part_3', name: 'Chorus 1',     bars: 8, padIds: rowIds(2) },
-    { id: 'part_4', name: 'Verse 2',      bars: 8, padIds: pads.filter(p => p.row === 1 && p.col < 4).map(p => p.id) },
-    { id: 'part_5', name: 'Chorus 2',     bars: 8, padIds: rowIds(2) },
-    { id: 'part_6', name: 'Bridge',       bars: 4, padIds: pads.filter(p => p.row === 3 && p.col < 3).map(p => p.id) },
-    { id: 'part_7', name: 'Final Chorus', bars: 8, padIds: rowIds(2) },
-    { id: 'part_8', name: 'Outro',        bars: 4, padIds: pads.filter(p => p.row === 3 && (p.col === 0 || p.col === 2)).map(p => p.id) },
+    { id: 'part_1', name: 'Pattern 1 (Intro)',  bars: 4, padIds: pads.filter(p => p.row === 0 && (p.col === 0 || p.col === 2)).map(p => p.id), lyrics: '' },
+    { id: 'part_2', name: 'Pattern 2 (Verse)',  bars: 8, padIds: pads.filter(p => p.row === 1 && p.col < 3).concat(pads.filter(p => p.row === 0 && p.col === 4)).map(p => p.id), lyrics: '' },
+    { id: 'part_3', name: 'Pattern 3 (Chorus)', bars: 8, padIds: rowIds(2), lyrics: '' },
+    { id: 'part_4', name: 'Pattern 4 (Outro)',  bars: 4, padIds: pads.filter(p => p.row === 3 && (p.col === 0 || p.col === 2)).map(p => p.id), lyrics: '' },
   ];
 }
 

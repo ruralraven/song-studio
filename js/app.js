@@ -15,7 +15,7 @@ import {
   buildPadsForPack,
   buildDefaultArrangement,
 } from './packs.js';
-import { RemixEngine, exportSongWav } from './audio.js';
+import { RemixEngine, exportSongWav, analyzeSongMix } from './audio.js';
 import {
   saveState,
   loadState,
@@ -28,11 +28,11 @@ import {
 
 const engine = new RemixEngine();
 
-function makeDefaultState(packId = 'edm') {
-  const pack = GENRE_PACKS.find(p => p.id === packId) || GENRE_PACKS[1];
+function makeDefaultState(packId = 'real_mic') {
+  const pack = GENRE_PACKS.find(p => p.id === packId) || GENRE_PACKS[0];
   const pads = buildPadsForPack(pack.id);
   return {
-    title: 'Neon Dreams',
+    title: 'My Track',
     packId: pack.id,
     themeId: 'coral',
     gridSize: (typeof window !== 'undefined' && window.innerWidth <= 520) ? '3x4' : '4x5',
@@ -40,15 +40,26 @@ function makeDefaultState(packId = 'edm') {
     bpm: pack.bpm,
     keyId: pack.keyId,
     swing: pack.swing,
-    playMode: 'loop', // 'loop' | 'song'
+    playMode: 'loop',
     loop: true,
     metronome: false,
-    layerMode: false,
+    layerMode: pack.pureMic ? true : false,
     fingerMode: false,
-    activeScene: 1,
-    selectedVoicePadId: 'p_0_4',
+    activeScene: 0,
+    selectedPartIdx: 0,
+    selectedVoicePadId: 'p_0_0',
     pads,
-    arrangement: buildDefaultArrangement(pads),
+    arrangement: buildDefaultArrangement(pads, !!pack.pureMic),
+    mastering: {
+      enabled: false,
+      bypass: false,
+      lowDb: 0,
+      midDb: 0,
+      highDb: 0,
+      compThresh: -10,
+      compRatio: 3.5,
+      warmth: 1.15,
+    },
     vocal: {
       style: pack.vocalStyle || 'natural',
       pitch: 1.0,
@@ -76,7 +87,7 @@ function makeDefaultState(packId = 'edm') {
   };
 }
 
-let state = makeDefaultState('edm');
+let state = makeDefaultState('real_mic');
 const saved = loadState();
 if (saved && Array.isArray(saved.pads) && saved.pads.length === 20) {
   state = {
@@ -85,6 +96,7 @@ if (saved && Array.isArray(saved.pads) && saved.pads.length === 20) {
     vocal: { ...state.vocal, ...(saved.vocal || {}) },
     mic: { ...state.mic, ...(saved.mic || {}) },
     fx: { ...state.fx, ...(saved.fx || {}) },
+    mastering: { ...state.mastering, ...(saved.mastering || {}) },
   };
   if (!Array.isArray(state.arrangement) || state.arrangement.length === 0) {
     state.arrangement = buildDefaultArrangement(state.pads);
@@ -103,6 +115,11 @@ let micMeterRaf = null;
 let wheelAngle = 0;
 let wheelSpinning = false;
 let lastExport = null;
+let recordingPadId = null;
+let recordingFullLyrics = false;
+let recStartMs = 0;
+let recTimerInt = null;
+let producerUndoSnap = null;
 
 function persist() { saveState(state); }
 
@@ -232,14 +249,18 @@ function renderPadMatrix() {
       const pad = state.pads.find(p => p.row === r && p.col === c);
       if (!pad) continue;
       const hasBuf = !!engine.padBuffers[pad.id];
-      const modeLbl = pad.mode === 'voice' ? (hasBuf ? (engine.padBuffers[pad.id].duration.toFixed(1) + 's MIC') : 'MIC SLOT') : pad.mode === 'oneshot' ? 'ONE-SHOT' : 'LOOP';
-      const cls = 'pad' + (pad.active ? ' active' : '') + (editMode ? ' editing' : '');
+      const isRecNow = engine.isRecording && recordingPadId === pad.id;
+      const modeLbl = isRecNow ? 'RECORDING' : pad.mode === 'voice' ? (hasBuf ? (engine.padBuffers[pad.id].duration.toFixed(1) + 's REC') : 'EMPTY SLOT') : pad.mode === 'oneshot' ? 'ONE-SHOT' : 'LOOP';
+      const cls = 'pad' + (pad.active ? ' active' : '') + (editMode ? ' editing' : '') + (isRecNow ? ' recording-now' : '');
 
       let visualHtml = '';
-      if (pad.mode === 'voice') {
+      if (isRecNow) {
+        const elap = ((Date.now() - recStartMs) / 1000).toFixed(1);
+        visualHtml = '<div class="pad-rec-live"><span class="pad-rec-timer" data-rec-timer="' + pad.id + '">REC ' + elap + 's</span><span class="pad-rec-stop">Tap pad to stop</span></div>';
+      } else if (pad.mode === 'voice') {
         visualHtml = hasBuf
           ? '<canvas class="pad-wave" data-wave="' + pad.id + '"></canvas>'
-          : '<div class="pad-empty-mic">Tap mic to record</div>';
+          : '<div class="pad-empty-mic">Tap pad to record</div>';
       } else {
         const heights = pad.role === 'drums'
           ? Array.from({ length: 8 }, (_, i) => (pad.drumGrid[0][i * 2] ? 95 : pad.drumGrid[1][i * 2] ? 75 : pad.drumGrid[2][i * 2] ? 42 : 14))
@@ -416,13 +437,179 @@ function renderCustomize() {
       ).join('');
 }
 
+function syncActivePadsToSelectedPattern() {
+  const idx = Math.max(0, Math.min((state.arrangement?.length || 1) - 1, state.selectedPartIdx || 0));
+  if (state.arrangement[idx]) {
+    state.arrangement[idx].padIds = state.pads.filter(p => p.active).map(p => p.id);
+  }
+}
+
+function selectPattern(idx) {
+  if (!state.arrangement || !state.arrangement[idx]) return;
+  state.selectedPartIdx = idx;
+  const idSet = new Set(state.arrangement[idx].padIds || []);
+  state.pads.forEach(p => { p.active = idSet.has(p.id); });
+  renderPadMatrix();
+  renderPatternChain();
+  renderLyricsStudio();
+  persist();
+}
+
+function renderPatternChain() {
+  const wrap = $('pattern-chain-chips');
+  if (!wrap) return;
+  const parts = state.arrangement || [];
+  const sel = Math.max(0, Math.min(parts.length - 1, state.selectedPartIdx || 0));
+  const items = [];
+  parts.forEach((p, idx) => {
+    if (idx > 0) items.push('<span class="pchain-arrow">-&gt;</span>');
+    const isSel = idx === sel;
+    const isPlay = engine.isPlaying && state.playMode === 'song' && idx === playingPartIdx;
+    items.push(
+      '<button class="pchain-chip' + (isSel ? ' selected' : '') + (isPlay ? ' playing-now' : '') + '" data-chain-idx="' + idx + '">' +
+        '<span>' + p.name + '</span>' +
+        '<span class="pchain-bars">' + (p.bars || 4) + 'b</span>' +
+      '</button>'
+    );
+  });
+  wrap.innerHTML = items.join('');
+}
+
+function updateTeleprompter(partIdx) {
+  const banner = $('live-lyrics-banner');
+  if (!banner) return;
+  const idx = (partIdx >= 0 && state.arrangement[partIdx]) ? partIdx : (state.selectedPartIdx || 0);
+  const part = state.arrangement[idx];
+  const txt = (part && part.lyrics || '').trim();
+  if (txt && (engine.isPlaying || engine.isRecording)) {
+    $('live-lyrics-part').textContent = part.name;
+    $('live-lyrics-text').textContent = txt;
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+}
+
+function renderLyricsStudio() {
+  const tabs = $('lyrics-part-tabs');
+  const ta = $('lyrics-textarea');
+  if (!tabs || !ta) return;
+  const parts = state.arrangement || [];
+  const sel = Math.max(0, Math.min(parts.length - 1, state.selectedPartIdx || 0));
+  tabs.innerHTML = parts.map((p, idx) =>
+    '<button class="pill-btn' + (idx === sel ? ' active' : '') + '" data-lyrics-idx="' + idx + '">' + p.name + '</button>'
+  ).join('');
+  ta.value = parts[sel]?.lyrics || '';
+
+  const fullBuf = engine.padBuffers['__full_song_vocal__'];
+  $('btn-solo-full-lyrics').disabled = !fullBuf;
+  $('btn-clear-full-lyrics').disabled = !fullBuf;
+  $('full-vocal-wave-wrap').classList.toggle('hidden', !fullBuf);
+  if (fullBuf) {
+    $('full-vocal-dur').textContent = fullBuf.duration.toFixed(1) + 's';
+    drawWaveformOnCanvas($('full-vocal-canvas'), fullBuf, '#e85d3f', 0, 1);
+  }
+}
+
+function renderProducerUI() {
+  const m = state.mastering || { enabled: false, bypass: false, lowDb: 0, midDb: 0, highDb: 0 };
+  const on = m.enabled && !m.bypass;
+  $('m-status').textContent = on ? 'MASTERED' : (m.enabled ? 'ORIGINAL (A/B)' : 'ORIGINAL');
+  $('m-low').textContent = (on ? (m.lowDb >= 0 ? '+' : '') + m.lowDb.toFixed(1) : '0.0') + ' dB';
+  $('m-mid').textContent = (on ? (m.midDb >= 0 ? '+' : '') + m.midDb.toFixed(1) : '0.0') + ' dB';
+  $('m-high').textContent = (on ? (m.highDb >= 0 ? '+' : '') + m.highDb.toFixed(1) : '0.0') + ' dB';
+  $('m-comp').textContent = on ? (m.compRatio.toFixed(1) + ':1') : 'OFF';
+  $('btn-prod-ab').disabled = !m.enabled;
+  $('btn-prod-ab').textContent = m.bypass ? 'Compare: Before (Original)' : 'Compare: After (Mastered)';
+  $('btn-prod-ab').classList.toggle('active', m.enabled && !m.bypass);
+  $('btn-prod-undo').disabled = !producerUndoSnap && !m.enabled;
+  engine.setMastering(m);
+}
+
+function pushProducerMessage(text) {
+  const feed = $('prod-chat-feed');
+  if (!feed) return;
+  const div = document.createElement('div');
+  div.className = 'prod-msg';
+  div.innerHTML = '<div class="prod-sender">GROK PRODUCER</div><div class="prod-body"></div>';
+  div.querySelector('.prod-body').textContent = text;
+  feed.prepend(div);
+}
+
+function runProducerTouch(mode = 'full') {
+  if (!producerUndoSnap) {
+    producerUndoSnap = {
+      padVolumes: state.pads.map(p => ({ id: p.id, volume: p.volume })),
+      vocal: { ...state.vocal },
+      mastering: { ...state.mastering },
+      hpf85: state.mic.hpf85,
+    };
+  }
+  const report = analyzeSongMix(state, engine.padBuffers);
+  const actions = [];
+
+  // Balance recorded pad levels based on real RMS/peak measurements
+  if (mode === 'full' || mode === 'balance') {
+    for (const st of report.padStats) {
+      const p = getPadById(st.id);
+      if (!p) continue;
+      if (st.quiet) {
+        p.volume = Math.min(1.0, Number(((p.volume || 0.85) + 0.14).toFixed(2)));
+        actions.push('Boosted quiet recording "' + st.name + '" (RMS ' + st.rmsDb + ' dB) so it cuts through clearly.');
+      } else if (st.hot) {
+        p.volume = Math.max(0.62, Number(((p.volume || 0.9) - 0.12).toFixed(2)));
+        actions.push('Tamed loud peak on "' + st.name + '" (Peak ' + st.peakDb + ' dB) for clean headroom.');
+      }
+    }
+    if (actions.length === 0) {
+      // Gently balance drums/bass vs voice headroom
+      state.pads.forEach(p => {
+        if (p.role === 'drums') p.volume = 0.88;
+        else if (p.role === 'bass') p.volume = 0.82;
+        else if (p.role === 'chords') p.volume = 0.74;
+        else if (p.role === 'voice') p.volume = 0.96;
+      });
+      actions.push('Balanced pad headroom so drums punch and vocals sit cleanly on top.');
+    }
+  }
+
+  if (mode === 'full') {
+    state.mastering = { enabled: true, bypass: false, lowDb: 2.2, midDb: 0.8, highDb: 2.6, compThresh: -15, compRatio: 4.2, warmth: 1.28 };
+    state.mic.hpf85 = true;
+    actions.push('Applied 3-band mastering EQ (+2.2 dB low warmth, +0.8 dB presence, +2.6 dB air) + 4.2:1 studio glue compression.');
+  } else if (mode === 'punch') {
+    state.mastering = { enabled: true, bypass: false, lowDb: 3.4, midDb: -0.6, highDb: 3.0, compThresh: -16, compRatio: 4.8, warmth: 1.35 };
+    actions.push('Dialed in punchier low-end (+3.4 dB sub warmth), scooped mud (-0.6 dB mid), and added crisp top clarity (+3.0 dB).');
+  } else if (mode === 'vocals') {
+    state.mastering = { enabled: true, bypass: false, lowDb: 0.6, midDb: 1.8, highDb: 3.2, compThresh: -14, compRatio: 3.8, warmth: 1.18 };
+    state.mic.hpf85 = true;
+    if (state.vocal.style === 'natural') {
+      state.vocal.reverb = Math.max(state.vocal.reverb || 0, 0.14);
+    }
+    actions.push('Enabled 85 Hz rumble filter, boosted vocal presence (+1.8 dB mid / +3.2 dB air), and added subtle studio polish.');
+  } else if (mode === 'balance') {
+    state.mastering = { enabled: true, bypass: false, lowDb: 1.2, midDb: 0.4, highDb: 1.4, compThresh: -13, compRatio: 3.4, warmth: 1.18 };
+    actions.push('Added gentle glue compression (3.4:1) to lock your mix levels together.');
+  }
+
+  const header = 'Analyzed ' + report.patternCount + ' pattern(s), ' + report.recordedCount + ' recorded clip(s), ' + report.bpm + ' BPM' + (report.isPureMic ? ' (Pure Mic Mode — zero synth sounds added).' : '.');
+  pushProducerMessage(header + '\n• ' + actions.join('\n• '));
+  renderProducerUI();
+  renderVoiceStudio();
+  persist();
+  showToast('Grok Producer applied final touches!');
+}
+
 function renderAll() {
   applyTheme(state.themeId);
   renderTransport();
   renderPadMatrix();
+  renderPatternChain();
   renderArrangement();
   renderFxUI();
   renderVoiceStudio();
+  renderLyricsStudio();
+  renderProducerUI();
   renderCustomize();
 }
 
@@ -527,6 +714,18 @@ function togglePad(padId) {
     return;
   }
 
+  // If currently recording onto this pad, tapping it stops recording!
+  if (engine.isRecording && recordingPadId === padId) {
+    finishRecording();
+    return;
+  }
+
+  // If this is an empty recording slot, tapping the whole pad immediately records into it!
+  if (pad.mode === 'voice' && !engine.padBuffers[pad.id]) {
+    startOrStopRecording(pad.id);
+    return;
+  }
+
   if (state.fingerMode || pad.mode === 'oneshot') {
     engine.triggerOneShot(pad, state);
     const el = document.querySelector('.pad[data-pad="' + padId + '"]');
@@ -541,7 +740,10 @@ function togglePad(padId) {
     state.pads.forEach(p => { if (p.col === pad.col) p.active = false; });
   }
   pad.active = !pad.active;
+  syncActivePadsToSelectedPattern();
   renderPadMatrix();
+  renderPatternChain();
+  renderArrangement();
   persist();
 
   if (pad.active && !engine.isPlaying) {
@@ -560,7 +762,11 @@ function startPlay() {
       currentStep = step;
       if (partIdx !== playingPartIdx) {
         playingPartIdx = partIdx;
-        if (state.playMode === 'song') renderArrangement();
+        if (state.playMode === 'song') {
+          renderArrangement();
+          renderPatternChain();
+          updateTeleprompter(partIdx);
+        }
       }
       const barNum = Math.floor(step / 16) + 1;
       const beatNum = Math.floor((step % 16) / 4) + 1;
@@ -593,6 +799,8 @@ function stopAll() {
   $('bar-readout').textContent = 'BAR 1.1';
   document.querySelectorAll('.pad-prog-fill').forEach(el => { el.style.width = '0%'; });
   renderArrangement();
+  renderPatternChain();
+  updateTeleprompter(-1);
   setStatus('Stopped');
 }
 
@@ -641,15 +849,21 @@ function startMicMeterLoop() {
   micMeterRaf = requestAnimationFrame(loop);
 }
 
-async function startOrStopRecording(targetPadId = null) {
-  if (targetPadId) state.selectedVoicePadId = targetPadId;
-  const pad = getPadById(state.selectedVoicePadId) || state.pads[4];
-
+async function startOrStopRecording(targetPadId = null, isFullLyrics = false) {
   if (engine.isRecording) {
     finishRecording();
     return;
   }
 
+  recordingFullLyrics = !!isFullLyrics;
+  if (!isFullLyrics) {
+    if (targetPadId) state.selectedVoicePadId = targetPadId;
+    recordingPadId = state.selectedVoicePadId;
+  } else {
+    recordingPadId = '__full_song_vocal__';
+  }
+
+  const pad = !isFullLyrics ? (getPadById(recordingPadId) || state.pads[0]) : null;
   engine.stopPlayback();
   $('btn-play').classList.remove('playing');
   $('btn-play').innerHTML = ICONS.play + '<span>Play</span>';
@@ -666,20 +880,38 @@ async function startOrStopRecording(targetPadId = null) {
       engine.isRecording = true;
     }
 
+    recStartMs = Date.now();
     $('btn-rec-top').classList.add('recording');
     $('btn-rec-main').classList.add('recording');
     $('btn-rec-main').innerHTML = ICONS.stop + '<span>Stop Rec</span>';
-    setStatus('Recording -> ' + pad.name);
+    if (recordingFullLyrics) {
+      $('btn-rec-full-lyrics').classList.add('recording');
+      $('btn-rec-full-lyrics').innerHTML = ICONS.stop + '<span>Stop Lyrics Recording</span>';
+      setStatus('Recording Full Lyrics Over Pattern Chain...');
+    } else {
+      setStatus('Recording -> ' + pad.name);
+      renderPadMatrix();
+      if (recTimerInt) clearInterval(recTimerInt);
+      recTimerInt = setInterval(() => {
+        const el = document.querySelector('[data-rec-timer="' + pad.id + '"]');
+        if (el) el.textContent = 'REC ' + ((Date.now() - recStartMs) / 1000).toFixed(1) + 's';
+      }, 100);
+    }
+
     startMicMeterLoop();
 
-    if (state.mic.recordWithBeat) {
-      const wasActive = pad.active;
+    if (recordingFullLyrics) {
+      state.playMode = 'song';
+      engine._muteFullSongVocal = true;
+      renderTransport();
+      startPlay();
+    } else if (state.mic.recordWithBeat) {
       pad.active = false;
-      engine._restorePadAfterRec = () => { pad.active = true; };
       engine.startPlayback(() => state, () => {}, () => {});
-      if (wasActive) pad.active = false;
     }
   } catch (err) {
+    recordingPadId = null;
+    recordingFullLyrics = false;
     setStatus('Mic blocked or unavailable');
     showToast('Mic permission needed — or use "Load Test Vocal" / "Import Audio File".');
   }
@@ -688,25 +920,47 @@ async function startOrStopRecording(targetPadId = null) {
 function finishRecording() {
   if (micMeterRaf) cancelAnimationFrame(micMeterRaf);
   micMeterRaf = null;
+  if (recTimerInt) clearInterval(recTimerInt);
+  recTimerInt = null;
+  engine._muteFullSongVocal = false;
   engine.stopPlayback();
 
-  const pad = getPadById(state.selectedVoicePadId) || state.pads[4];
-  const buf = engine.stopMicRecording(pad.id, state.mic.autoNormalize);
+  const targetId = recordingFullLyrics ? '__full_song_vocal__' : (recordingPadId || state.selectedVoicePadId);
+  const wasFull = recordingFullLyrics;
+  recordingPadId = null;
+  recordingFullLyrics = false;
+
+  const buf = engine.stopMicRecording(targetId, state.mic.autoNormalize);
   $('btn-rec-top').classList.remove('recording');
   $('btn-rec-main').classList.remove('recording');
   $('btn-rec-main').innerHTML = ICONS.rec + '<span>Record Mic</span>';
+  $('btn-rec-full-lyrics').classList.remove('recording');
+  $('btn-rec-full-lyrics').innerHTML = ICONS.rec + '<span>Record Lyrics Over Pattern Chain</span>';
 
   if (buf) {
-    pad.mode = 'voice';
-    pad.active = true;
-    const pcm = engine.getPadPcm(pad.id);
-    if (pcm) savePadVocalPcm(pad.id, pcm.samples, pcm.sampleRate);
-    renderPadMatrix();
-    renderVoiceStudio();
-    persist();
-    setStatus('Recorded ' + buf.duration.toFixed(1) + 's onto ' + pad.name);
-    showToast('Saved ' + buf.duration.toFixed(1) + 's real audio onto "' + pad.name + '"');
+    const pcm = engine.getPadPcm(targetId);
+    if (pcm) savePadVocalPcm(targetId, pcm.samples, pcm.sampleRate);
+    if (wasFull) {
+      renderLyricsStudio();
+      setStatus('Recorded full-song lyrics (' + buf.duration.toFixed(1) + 's)');
+      showToast('Saved full-song lyrics track (' + buf.duration.toFixed(1) + 's)! Press Play Full Song to hear it.');
+    } else {
+      const pad = getPadById(targetId);
+      if (pad) {
+        pad.mode = 'voice';
+        pad.active = true;
+        syncActivePadsToSelectedPattern();
+      }
+      renderPadMatrix();
+      renderPatternChain();
+      renderArrangement();
+      renderVoiceStudio();
+      persist();
+      setStatus('Recorded ' + buf.duration.toFixed(1) + 's onto ' + (pad ? pad.name : targetId));
+      showToast('Saved ' + buf.duration.toFixed(1) + 's recording onto "' + (pad ? pad.name : targetId) + '"');
+    }
   } else {
+    renderPadMatrix();
     setStatus('Recording too short');
   }
 }
@@ -831,7 +1085,9 @@ function loadPack(packId) {
   state.keyId = pack.keyId;
   state.swing = pack.swing;
   state.pads = buildPadsForPack(pack.id);
-  state.arrangement = buildDefaultArrangement(state.pads);
+  state.layerMode = !!pack.pureMic;
+  state.selectedPartIdx = 0;
+  state.arrangement = buildDefaultArrangement(state.pads, !!pack.pureMic);
   applyVocalStyle(pack.vocalStyle || 'natural', false);
   renderAll();
   persist();
@@ -996,11 +1252,14 @@ function bindEvents() {
     const activeIds = state.pads.filter(p => p.active).map(p => p.id);
     state.arrangement.push({
       id: 'part_' + Date.now(),
-      name: 'Part ' + (state.arrangement.length + 1),
+      name: 'Pattern ' + (state.arrangement.length + 1),
       bars: 8,
       padIds: activeIds,
+      lyrics: '',
     });
     renderArrangement();
+    renderPatternChain();
+    renderLyricsStudio();
     persist();
   });
 
@@ -1405,6 +1664,95 @@ function bindEvents() {
     persist();
   });
 
+  // Pattern Chain Strip Events
+  $('pattern-chain-chips').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-chain-idx]');
+    if (chip) selectPattern(Number(chip.dataset.chainIdx));
+  });
+
+  $('btn-chain-add').addEventListener('click', () => {
+    const activeIds = state.pads.filter(p => p.active).map(p => p.id);
+    const nextNum = state.arrangement.length + 1;
+    state.arrangement.push({
+      id: 'part_' + Date.now(),
+      name: 'Pattern ' + nextNum,
+      bars: 4,
+      padIds: activeIds,
+      lyrics: '',
+    });
+    state.selectedPartIdx = state.arrangement.length - 1;
+    renderPatternChain();
+    renderArrangement();
+    renderLyricsStudio();
+    persist();
+    showToast('Added Pattern ' + nextNum + ' to chain');
+  });
+
+  $('btn-chain-play').addEventListener('click', () => {
+    state.playMode = 'song';
+    renderTransport();
+    startPlay();
+  });
+
+  // Lyrics Studio Events
+  $('lyrics-part-tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-lyrics-idx]');
+    if (b) selectPattern(Number(b.dataset.lyricsIdx));
+  });
+
+  $('lyrics-textarea').addEventListener('input', (e) => {
+    const idx = Math.max(0, Math.min(state.arrangement.length - 1, state.selectedPartIdx || 0));
+    if (state.arrangement[idx]) {
+      state.arrangement[idx].lyrics = e.target.value;
+      persist();
+    }
+  });
+
+  $('btn-rec-full-lyrics').addEventListener('click', () => startOrStopRecording(null, true));
+  $('btn-solo-full-lyrics').addEventListener('click', () => {
+    if (!engine.padBuffers['__full_song_vocal__']) return;
+    const dummyPad = { id: '__full_song_vocal__', volume: 0.96, pitch: 1.0, trimStart: 0, trimEnd: 1, vocalStyle: state.vocal.style };
+    engine.previewPadVoice(dummyPad, state);
+  });
+  $('btn-clear-full-lyrics').addEventListener('click', () => {
+    engine.clearPadBuffer('__full_song_vocal__');
+    savePadVocalPcm('__full_song_vocal__', null, 44100);
+    renderLyricsStudio();
+    showToast('Cleared full-song lyrics track');
+  });
+
+  // Grok Producer Bot Events
+  $('btn-prod-analyze').addEventListener('click', () => runProducerTouch('full'));
+  document.querySelectorAll('[data-prod-touch]').forEach(btn => {
+    btn.addEventListener('click', () => runProducerTouch(btn.dataset.prodTouch));
+  });
+
+  $('btn-prod-ab').addEventListener('click', () => {
+    if (!state.mastering?.enabled) return;
+    state.mastering.bypass = !state.mastering.bypass;
+    renderProducerUI();
+    persist();
+    showToast(state.mastering.bypass ? 'Listening: Original (Before)' : 'Listening: Mastered (After)');
+  });
+
+  $('btn-prod-undo').addEventListener('click', () => {
+    if (producerUndoSnap) {
+      for (const pv of producerUndoSnap.padVolumes) {
+        const p = getPadById(pv.id);
+        if (p) p.volume = pv.volume;
+      }
+      state.vocal = { ...producerUndoSnap.vocal };
+      state.mic.hpf85 = producerUndoSnap.hpf85;
+      producerUndoSnap = null;
+    }
+    state.mastering = { enabled: false, bypass: false, lowDb: 0, midDb: 0, highDb: 0, compThresh: -10, compRatio: 3.5, warmth: 1.15 };
+    renderProducerUI();
+    renderVoiceStudio();
+    persist();
+    pushProducerMessage('Restored your original mix levels and bypassed mastering EQ.');
+    showToast('Restored original mix');
+  });
+
   // Exports
   $('btn-export').addEventListener('click', () => handleExport('auto'));
   $('btn-export-full').addEventListener('click', () => handleExport('full'));
@@ -1429,7 +1777,8 @@ async function boot() {
   if (restoredCount > 0) {
     renderPadMatrix();
     renderVoiceStudio();
-    setStatus('Restored ' + restoredCount + ' recorded pad(s)');
+    renderLyricsStudio();
+    setStatus('Restored ' + restoredCount + ' recorded track(s)');
   }
 
   window.SongStudio = {

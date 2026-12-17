@@ -1278,8 +1278,9 @@ html, body {
 }
 
 @media (max-width: 480px) {
-  .studio-nav { gap: 4px; padding: 5px 6px; overflow-x: visible; }
-  .nav-tab { padding: 5px 4px; font-size: 0.67rem; gap: 3px; min-height: 32px; flex-direction: column; }
+  .studio-nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; padding: 5px 6px; overflow-x: visible; }
+  .nav-tab { padding: 5px 2px; font-size: 0.58rem; gap: 3px; min-height: 32px; flex-direction: column; overflow: hidden; text-overflow: ellipsis; }
+  .pchain-chips { flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
   .nav-tab .ic { width: 13px; height: 13px; }
   .pad-top { flex-direction: column; gap: 3px; }
   .pad-type { display: none; }
@@ -1312,4 +1313,212 @@ html, body {
   .pad { min-height: 64px; padding: 5px 6px; }
   .pad-visual { height: 20px; margin: 2px 0; }
   .scene-btn { min-height: 54px; }
+}
+
+/* --- v2.1 PATTERN CHAIN STRIP, RECORD-ON-PAD & LYRICS STUDIO --- */
+.pattern-chain-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.chain-lbl {
+  margin-right: 2px;
+}
+
+.pchain-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.pchain-chip {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 5px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.pchain-chip.selected {
+  border-color: var(--accent);
+  background: rgba(232, 93, 63, 0.16);
+  color: var(--text);
+}
+
+.pchain-chip.playing-now {
+  border-color: var(--green);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.45);
+  color: #fff;
+}
+
+.pchain-bars {
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  opacity: 0.75;
+}
+
+.pchain-arrow {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  user-select: none;
+}
+
+.teleprompter-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.teleprompter-text {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #fff;
+  white-space: pre-wrap;
+}
+
+.pad.recording-now {
+  border-color: #ef4444 !important;
+  background: linear-gradient(160deg, rgba(239, 68, 68, 0.34) 0%, var(--surface) 100%) !important;
+  box-shadow: 0 0 22px rgba(239, 68, 68, 0.65) !important;
+  animation: recBlink 0.9s infinite;
+}
+
+.pad-rec-live {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid #f87171;
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+
+.pad-rec-timer {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #fff;
+}
+
+.pad-rec-stop {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #fecaca;
+}
+
+.lyrics-studio-card {
+  margin-bottom: 12px;
+}
+
+.lyrics-textarea {
+  width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.lyrics-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* --- GROK PRODUCER BOT --- */
+.producer-layout {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 12px;
+}
+
+.prod-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.master-readout-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.m-stat {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 6px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.prod-chat-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  margin-top: 10px;
+}
+
+.prod-msg {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+
+.prod-sender {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
+.prod-body {
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text);
+  white-space: pre-line;
+}
+
+@media (max-width: 900px) {
+  .producer-layout { grid-template-columns: 1fr; }
+  .master-readout-grid { grid-template-columns: repeat(3, 1fr); }
 }

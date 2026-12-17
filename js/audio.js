@@ -705,12 +705,20 @@ export async function exportSongWav(state, padBuffers, exportMode = 'auto') {
   // Master Bus Compressor + Limiter
   const masterIn = offCtx.createGain();
   masterIn.gain.value = 0.88;
+  const mCfg = state.mastering && state.mastering.enabled && !state.mastering.bypass ? state.mastering : null;
+  const mLow = offCtx.createBiquadFilter(); mLow.type = 'lowshelf'; mLow.frequency.value = 110; mLow.gain.value = mCfg ? (mCfg.lowDb || 0) : 0;
+  const mMid = offCtx.createBiquadFilter(); mMid.type = 'peaking'; mMid.frequency.value = 1800; mMid.Q.value = 0.9; mMid.gain.value = mCfg ? (mCfg.midDb || 0) : 0;
+  const mHigh = offCtx.createBiquadFilter(); mHigh.type = 'highshelf'; mHigh.frequency.value = 6500; mHigh.gain.value = mCfg ? (mCfg.highDb || 0) : 0;
+
   const comp = offCtx.createDynamicsCompressor();
-  comp.threshold.value = -10;
-  comp.ratio.value = 3.5;
+  comp.threshold.value = mCfg ? (mCfg.compThresh ?? -14) : -10;
+  comp.ratio.value = mCfg ? (mCfg.compRatio ?? 4.2) : 3.5;
   const lim = offCtx.createWaveShaper();
-  lim.curve = makeSoftClipCurve(1.15);
-  masterIn.connect(comp);
+  lim.curve = makeSoftClipCurve(mCfg ? (mCfg.warmth || 1.25) : 1.15);
+  masterIn.connect(mLow);
+  mLow.connect(mMid);
+  mMid.connect(mHigh);
+  mHigh.connect(comp);
   comp.connect(lim);
   lim.connect(offCtx.destination);
 
@@ -752,6 +760,10 @@ export async function exportSongWav(state, padBuffers, exportMode = 'auto') {
       scheduleRange(activePads, curBar, part.bars || 4);
       curBar += (part.bars || 4);
       if (curBar * barDur >= totalDur - 0.5) break;
+    }
+    if (padBuffers['__full_song_vocal__']) {
+      const fullPad = { id: '__full_song_vocal__', volume: 0.96, pitch: 1.0, trimStart: 0, trimEnd: 1, vocalStyle: state.vocal.style };
+      scheduleVocalPadBuffer(offCtx, padBuffers['__full_song_vocal__'], fullPad, 0, state.vocal, state.bpm, latSec, masterIn);
     }
   } else {
     const activePads = state.pads.filter(p => p.active);
@@ -812,7 +824,7 @@ export class RemixEngine {
     this._micSink = null;
     this._recChunks = [];
     this._recSampleRate = 44100;
-    this._recMaxSamples = 44100 * 120; // 120 seconds max free-length recording
+    this._recMaxSamples = 44100 * 300; // up to 300s (5 minutes) continuous recording
     this._recCollected = 0;
   }
 
@@ -889,15 +901,33 @@ export class RemixEngine {
       this.fxStutterDepth.connect(this.fxStutterGain.gain);
       this.fxStutterLfo.start();
 
-      // Master Bus Compressor + Limiter + Analyser
+      // Producer Bot 3-Band Mastering EQ + Master Bus Glue Compressor + Limiter
+      this.masterLow = this.ctx.createBiquadFilter();
+      this.masterLow.type = 'lowshelf';
+      this.masterLow.frequency.value = 110;
+      this.masterLow.gain.value = 0;
+
+      this.masterMid = this.ctx.createBiquadFilter();
+      this.masterMid.type = 'peaking';
+      this.masterMid.frequency.value = 1800;
+      this.masterMid.Q.value = 0.9;
+      this.masterMid.gain.value = 0;
+
+      this.masterHigh = this.ctx.createBiquadFilter();
+      this.masterHigh.type = 'highshelf';
+      this.masterHigh.frequency.value = 6500;
+      this.masterHigh.gain.value = 0;
+
       const comp = this.ctx.createDynamicsCompressor();
       comp.threshold.value = -10;
       comp.ratio.value = 3.5;
       comp.attack.value = 0.005;
       comp.release.value = 0.14;
+      this.masterComp = comp;
 
       const lim = this.ctx.createWaveShaper();
       lim.curve = makeSoftClipCurve(1.15);
+      this.masterLim = lim;
 
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 256;
@@ -911,7 +941,10 @@ export class RemixEngine {
       this.fxFlangeWet.connect(this.fxStutterGain);
       this.fxDriveWet.connect(this.fxStutterGain);
 
-      this.fxStutterGain.connect(comp);
+      this.fxStutterGain.connect(this.masterLow);
+      this.masterLow.connect(this.masterMid);
+      this.masterMid.connect(this.masterHigh);
+      this.masterHigh.connect(comp);
       comp.connect(lim);
       lim.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
@@ -920,6 +953,22 @@ export class RemixEngine {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  setMastering(cfg) {
+    if (!this.ctx || !this.masterLow) return;
+    const now = this.ctx.currentTime;
+    const on = cfg && cfg.enabled && !cfg.bypass;
+    this.masterLow.gain.setTargetAtTime(on ? (cfg.lowDb || 0) : 0, now, 0.03);
+    this.masterMid.gain.setTargetAtTime(on ? (cfg.midDb || 0) : 0, now, 0.03);
+    this.masterHigh.gain.setTargetAtTime(on ? (cfg.highDb || 0) : 0, now, 0.03);
+    if (this.masterComp) {
+      this.masterComp.threshold.setTargetAtTime(on ? (cfg.compThresh ?? -14) : -10, now, 0.03);
+      this.masterComp.ratio.setTargetAtTime(on ? (cfg.compRatio ?? 4.2) : 3.5, now, 0.03);
+    }
+    if (this.masterLim) {
+      this.masterLim.curve = makeSoftClipCurve(on ? (cfg.warmth || 1.25) : 1.15);
+    }
   }
 
   // Update Live DJ XY FX in real time
@@ -1129,6 +1178,11 @@ export class RemixEngine {
         if (barStep === 0) {
           const isPartStart = isSong ? (partInfo?.barInPart === 0) : (barIdx === 0);
           triggerVoicePads(activePads, when, barIdx, isPartStart, s);
+          if (isSong && barIdx === 0 && this.padBuffers['__full_song_vocal__'] && !this._muteFullSongVocal) {
+            const fullPad = { id: '__full_song_vocal__', volume: 0.96, pitch: 1.0, trimStart: 0, trimEnd: 1, vocalStyle: s.vocal.style };
+            const latSec = (Number(s.mic?.latencyMs) || 0) / 1000;
+            scheduleVocalPadBuffer(ctx, this.padBuffers['__full_song_vocal__'], fullPad, when, s.vocal, s.bpm, latSec, this.masterIn, this._activeVocalNodes);
+          }
         }
 
         for (const pad of activePads) {
@@ -1195,7 +1249,7 @@ export class RemixEngine {
     this._recChunks = [];
     this._recCollected = 0;
     this._recSampleRate = ctx.sampleRate;
-    this._recMaxSamples = ctx.sampleRate * 120; // 120s max
+    this._recMaxSamples = ctx.sampleRate * 300; // 300s (5 min) max
 
     this._micProc = ctx.createScriptProcessor(2048, 1, 1);
     this._micProc.onaudioprocess = (ev) => {
@@ -1265,4 +1319,51 @@ export class RemixEngine {
 
     return this.setPadPcm(padId, merged, this._recSampleRate);
   }
+}
+
+// --- REAL AUDIO ANALYSIS FOR GROK PRODUCER BOT ---
+export function analyzeSongMix(state, padBuffers) {
+  const activePads = state.pads.filter(p => p.active);
+  const recordedIds = Object.keys(padBuffers || {});
+  const padStats = [];
+
+  for (const id of recordedIds) {
+    const buf = padBuffers[id];
+    if (!buf) continue;
+    const d = buf.getChannelData(0);
+    let peak = 0;
+    let sumSq = 0;
+    const stride = Math.max(1, Math.floor(d.length / 24000));
+    let count = 0;
+    for (let i = 0; i < d.length; i += stride) {
+      const v = d[i];
+      const a = Math.abs(v);
+      if (a > peak) peak = a;
+      sumSq += v * v;
+      count++;
+    }
+    const rms = Math.sqrt(sumSq / Math.max(1, count));
+    const peakDb = peak > 0.0001 ? 20 * Math.log10(peak) : -60;
+    const rmsDb = rms > 0.0001 ? 20 * Math.log10(rms) : -60;
+    const padObj = state.pads.find(p => p.id === id);
+    padStats.push({
+      id,
+      name: id === '__full_song_vocal__' ? 'Full-Song Lyrics Track' : (padObj ? padObj.name : id),
+      duration: buf.duration,
+      peakDb: Number(peakDb.toFixed(1)),
+      rmsDb: Number(rmsDb.toFixed(1)),
+      quiet: rmsDb < -22,
+      hot: peakDb > -1.0,
+    });
+  }
+
+  return {
+    isPureMic: state.packId === 'real_mic',
+    bpm: state.bpm,
+    patternCount: (state.arrangement || []).length,
+    activePadCount: activePads.length,
+    recordedCount: padStats.length,
+    padStats,
+    hasFullLyricsTrack: !!padBuffers?.['__full_song_vocal__'],
+  };
 }

@@ -26,5 +26,6 @@ export const ICONS = {
   zap: S('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'),
   metro: S('<path d="M12 3L5 21h14L12 3z"/><line x1="12" y1="15" x2="17" y2="7"/>'),
   lock: S('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  bot: S('<rect x="4" y="7" width="16" height="12" rx="3"/><circle cx="9" cy="13" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="13" r="1.3" fill="currentColor" stroke="none"/><line x1="12" y1="3" x2="12" y2="7"/><circle cx="12" cy="2.5" r="1" fill="currentColor" stroke="none"/>'),
   layers: S('<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>'),
 };

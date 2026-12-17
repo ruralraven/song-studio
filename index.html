@@ -18,7 +18,7 @@
           <span class="brand-mark" data-ic="logo"></span>
           <div class="brand-text">
             <span class="brand-title">SONG STUDIO</span>
-            <span class="brand-sub">PRO 2.0</span>
+            <span class="brand-sub">PRO 2.1</span>
           </div>
         </div>
 
@@ -84,9 +84,10 @@
     <!-- Primary Studio Navigation -->
     <nav class="studio-nav" role="tablist" aria-label="Studio Views">
       <button class="nav-tab active" data-tab="pads"><span data-ic="grid"></span><span>Live Pads</span></button>
-      <button class="nav-tab" data-tab="arrange"><span data-ic="layers"></span><span>Song Parts</span></button>
+      <button class="nav-tab" data-tab="arrange"><span data-ic="layers"></span><span>Pattern Chain</span></button>
       <button class="nav-tab" data-tab="fx"><span data-ic="fx"></span><span>Live FX</span></button>
-      <button class="nav-tab" data-tab="voice"><span data-ic="mic"></span><span>Voice &amp; Mic</span></button>
+      <button class="nav-tab" data-tab="voice"><span data-ic="mic"></span><span>Lyrics &amp; Mic</span></button>
+      <button class="nav-tab" data-tab="producer"><span data-ic="bot"></span><span>Producer Bot</span></button>
       <button class="nav-tab" data-tab="customize"><span data-ic="sliders"></span><span>Customize</span></button>
     </nav>
 
@@ -104,6 +105,19 @@
             <span id="status-readout" class="status-text">Ready</span>
             <button id="btn-stop-all-pads" class="btn btn-surface btn-sm">Mute All</button>
           </div>
+        </div>
+
+        <!-- Pattern Chain Strip (Pattern 1 -> Pattern 2 -> ... -> + Add Pattern) -->
+        <div class="pattern-chain-bar" aria-label="Pattern Chain">
+          <span class="hw-lbl chain-lbl">CHAIN</span>
+          <div id="pattern-chain-chips" class="pchain-chips"></div>
+          <button id="btn-chain-add" class="btn btn-surface btn-sm"><span data-ic="plus"></span><span>Add Pattern</span></button>
+          <button id="btn-chain-play" class="btn btn-play btn-sm"><span data-ic="play"></span><span>Play Chain</span></button>
+        </div>
+
+        <div id="live-lyrics-banner" class="teleprompter-banner hidden">
+          <span id="live-lyrics-part" class="mono-badge">Pattern 1</span>
+          <span id="live-lyrics-text" class="teleprompter-text"></span>
         </div>
 
         <div class="matrix-shell">
@@ -180,6 +194,32 @@
 
       <!-- VIEW 4: PRO VOICE & MICROPHONE STUDIO -->
       <section id="view-voice" class="view" data-view="voice">
+        <!-- Lyrics Studio + Full-Song Vocal Track Over Pattern Chain -->
+        <div class="panel-card lyrics-studio-card">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Lyrics Studio &amp; Full-Song Vocal Track</h2>
+              <p class="panel-sub">Write lyrics for each Pattern, then record one continuous vocal track over your entire Pattern Chain (up to 5 minutes).</p>
+            </div>
+            <div class="panel-head-actions">
+              <button id="btn-rec-full-lyrics" class="btn btn-rec"><span data-ic="rec"></span><span>Record Lyrics Over Pattern Chain</span></button>
+              <button id="btn-solo-full-lyrics" class="btn btn-surface btn-sm" disabled><span data-ic="volume"></span><span>Solo Track</span></button>
+              <button id="btn-clear-full-lyrics" class="btn btn-danger-outline btn-sm" disabled><span data-ic="trash"></span><span>Clear</span></button>
+            </div>
+          </div>
+
+          <div id="lyrics-part-tabs" class="pill-grid"></div>
+          <textarea id="lyrics-textarea" class="lyrics-textarea" rows="3" placeholder="Write lyrics for this pattern here... They will appear live on screen when you play or record!"></textarea>
+
+          <div id="full-vocal-wave-wrap" class="voice-wave-panel hidden" style="margin-top:8px;margin-bottom:0">
+            <div class="meter-head">
+              <span class="field-lbl">FULL-SONG LYRICS VOCAL TRACK</span>
+              <span id="full-vocal-dur" class="mono-muted">0.0s</span>
+            </div>
+            <canvas id="full-vocal-canvas" class="voice-studio-wave" width="480" height="44"></canvas>
+          </div>
+        </div>
+
         <div class="voice-layout">
           <div class="panel-card">
             <div class="panel-head">
@@ -286,6 +326,55 @@
                 <span>Drive / FX <strong id="val-fx" class="mono-val">0%</strong></span>
                 <input id="slider-fx" type="range" min="0" max="1" step="0.02" value="0" />
               </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4.5: GROK PRODUCER BOT (LOCAL AUDIO ANALYSIS & MASTERING) -->
+      <section id="view-producer" class="view" data-view="producer">
+        <div class="producer-layout">
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Grok Producer Bot</h2>
+                <p class="panel-sub">Analyzes your real recordings and beat levels, then applies pro mastering touches without adding fake synth sounds.</p>
+              </div>
+              <div class="panel-head-actions">
+                <button id="btn-prod-ab" class="btn btn-surface btn-sm" disabled>Compare: After</button>
+                <button id="btn-prod-undo" class="btn btn-danger-outline btn-sm" disabled><span data-ic="refresh"></span><span>Restore Original</span></button>
+              </div>
+            </div>
+
+            <div class="prod-primary-action">
+              <button id="btn-prod-analyze" class="btn btn-accent btn-lg full-w"><span data-ic="bot"></span><span>Analyze &amp; Polish My Song</span></button>
+            </div>
+
+            <div class="field-lbl" style="margin-top:12px">TARGETED FINAL TOUCHES</div>
+            <div class="prod-preset-grid">
+              <button class="btn btn-surface" data-prod-touch="full">Full Pro Master</button>
+              <button class="btn btn-surface" data-prod-touch="balance">Balance Mix Levels</button>
+              <button class="btn btn-surface" data-prod-touch="punch">Punchier Bass &amp; Clarity</button>
+              <button class="btn btn-surface" data-prod-touch="vocals">Clean &amp; Shine Vocals</button>
+            </div>
+
+            <div class="master-readout-grid" id="master-readout-grid">
+              <div class="m-stat"><span class="hw-lbl">STATUS</span><strong id="m-status" class="mono-val">ORIGINAL</strong></div>
+              <div class="m-stat"><span class="hw-lbl">LOW EQ</span><strong id="m-low" class="mono-val">0.0 dB</strong></div>
+              <div class="m-stat"><span class="hw-lbl">MID EQ</span><strong id="m-mid" class="mono-val">0.0 dB</strong></div>
+              <div class="m-stat"><span class="hw-lbl">AIR POLISH</span><strong id="m-high" class="mono-val">0.0 dB</strong></div>
+              <div class="m-stat"><span class="hw-lbl">GLUE COMP</span><strong id="m-comp" class="mono-val">OFF</strong></div>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <h2 class="panel-title">Producer Report</h2>
+            <p class="panel-sub">Real measurements and every final touch Grok Producer applied to your track.</p>
+            <div id="prod-chat-feed" class="prod-chat-feed">
+              <div class="prod-msg">
+                <div class="prod-sender">GROK PRODUCER</div>
+                <div class="prod-body">Ready when you are. Record your pads or build a pattern chain, then tap "Analyze &amp; Polish My Song" and I will inspect your levels, clean up mud, and master your mix.</div>
+              </div>
             </div>
           </div>
         </div>
