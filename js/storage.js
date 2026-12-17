@@ -1,42 +1,59 @@
-// Auto-save song settings in localStorage and recorded vocal PCM in IndexedDB
+// Auto-save Song Studio 2.0 state, Saved Sets (Projects), and multi-pad vocal PCM in IndexedDB
 
-const STATE_KEY = 'song_studio_state_v1';
-const DB_NAME = 'song_studio_db_v1';
-const STORE_NAME = 'vocals';
+const STATE_KEY = 'song_studio_v2_state';
+const SETS_KEY = 'song_studio_v2_sets';
+const DB_NAME = 'song_studio_v2_db';
+const STORE_NAME = 'pad_vocals';
 
 export function saveState(state) {
   try {
-    const clean = {
-      title: state.title,
-      styleId: state.styleId,
-      bpm: state.bpm,
-      keyId: state.keyId,
-      loop: state.loop,
-      metronome: state.metronome,
-      countIn: state.countIn,
-      recordWithBeat: state.recordWithBeat,
-      drums: state.drums,
-      pianoPattern: state.pianoPattern,
-      stringsPattern: state.stringsPattern,
-      acousticPattern: state.acousticPattern,
-      tracks: state.tracks,
-      vocal: state.vocal,
-      voiceOffset: state.voiceOffset,
-    };
-    localStorage.setItem(STATE_KEY, JSON.stringify(clean));
-  } catch (e) {
-    // Ignore quota/private-mode storage errors
-  }
+    localStorage.setItem(STATE_KEY, JSON.stringify(state));
+  } catch (e) {}
 }
 
 export function loadState() {
   try {
     const raw = localStorage.getItem(STATE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw);
+    return raw ? JSON.parse(raw) : null;
   } catch (e) {
     return null;
   }
+}
+
+export function listSavedSets() {
+  try {
+    const raw = localStorage.getItem(SETS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export function saveNamedSet(name, stateSnapshot) {
+  const sets = listSavedSets();
+  const id = 'set_' + Date.now();
+  const entry = {
+    id,
+    name: name || stateSnapshot.title || 'Untitled Set',
+    savedAt: new Date().toISOString(),
+    packId: stateSnapshot.packId,
+    bpm: stateSnapshot.bpm,
+    state: JSON.parse(JSON.stringify(stateSnapshot)),
+  };
+  sets.unshift(entry);
+  try {
+    localStorage.setItem(SETS_KEY, JSON.stringify(sets.slice(0, 20)));
+  } catch (e) {}
+  return entry;
+}
+
+export function deleteNamedSet(id) {
+  const sets = listSavedSets().filter(s => s.id !== id);
+  try {
+    localStorage.setItem(SETS_KEY, JSON.stringify(sets));
+  } catch (e) {}
+  return sets;
 }
 
 function openDb() {
@@ -54,38 +71,43 @@ function openDb() {
   });
 }
 
-export async function saveVocalPcm(samples, sampleRate) {
+export async function savePadVocalPcm(padId, samples, sampleRate) {
   try {
     const db = await openDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      if (!samples) {
-        store.delete('main');
-      } else {
-        store.put({ samples, sampleRate }, 'main');
-      }
+      if (!samples) store.delete(padId);
+      else store.put({ samples, sampleRate }, padId);
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
     });
     db.close();
-  } catch (e) {
-    // Graceful fallback when IndexedDB is unavailable
-  }
+  } catch (e) {}
 }
 
-export async function loadVocalPcm() {
+export async function loadAllPadVocals() {
   try {
     const db = await openDb();
-    const result = await new Promise((resolve, reject) => {
+    const out = {};
+    await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get('main');
-      req.onsuccess = () => resolve(req.result || null);
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.openCursor();
+      req.onsuccess = (ev) => {
+        const cursor = ev.target.result;
+        if (cursor) {
+          out[cursor.key] = cursor.value;
+          cursor.continue();
+        } else {
+          resolve();
+        }
+      };
       req.onerror = () => reject(req.error);
     });
     db.close();
-    return result;
+    return out;
   } catch (e) {
-    return null;
+    return {};
   }
 }
